@@ -1,0 +1,138 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// アプリ全体の設定（単一ユーザー想定なので基本1レコードのみ使用）
+model Settings {
+  id             Int      @id @default(autoincrement())
+  homeName       String   @default("マイホーム")
+  homeAddress    String   @default("")
+  homeLat        Float
+  homeLng        Float
+  fuelEfficiency Float    @default(15) // km/L
+  fuelPrice      Float    @default(170) // 円/L
+  updatedAt      DateTime @updatedAt
+}
+
+model CampSite {
+  id          String   @id @default(cuid())
+  name        String
+  prefecture  String?
+  address     String?
+  lat         Float
+  lng         Float
+  pricePerNight Float? // 宿泊料の目安（1泊、種別不明時のフォールバック）
+  sitePriceAutoYen Float? // オートサイト料金（1泊、普通車1台）
+  sitePriceFreeYen Float? // フリーサイト料金（1泊）
+  entranceFee   Float? // 入場料
+  parkingFee    Float? // 駐車料金
+  checkInTime   String? // チェックイン時間 (例: "13:00〜")
+  checkOutTime  String? // チェックアウト時間 (例: "〜11:00")
+  dayCampPrice  Float? // デイキャンプ料金
+  dayCampHours  String? // デイキャンプ利用時間 (例: "10:00〜16:00")
+  feeNotes      String? // 公式サイトから抽出した料金・諸条件の生テキスト（人手での確認・補足用）
+  feeScrapedAt  DateTime? // 公式サイトからの料金情報自動取得日時
+
+  napCampRating      Float? // なっぷの口コミ評価（例: 4.35）
+  napCampReviewCount Int? // なっぷの口コミ件数
+
+  // ドラぷらで検証し「登録」したルート。存在する場合、通常の自動計算より優先して表示する
+  verifiedTollYen         Float? // 高速代(往復、ETC料金ベース)
+  verifiedDistanceKm      Float? // 距離(片道)
+  verifiedDurationMinutes Float? // 所要時間(片道・分)
+  verifiedRouteLabel      String? // 例: "ルート1"
+  verifiedFromIcName      String?
+  verifiedToIcName        String?
+  verifiedAt              DateTime?
+
+  website     String?
+  phone       String?
+  description String?
+  tags        String? // カンマ区切りタグ (例: "ソロ,ペット可,オートサイト")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  logs       VisitLog[]
+  memos      Memo[]
+  checklists Checklist[]
+}
+
+// 行った記録（ログ）
+model VisitLog {
+  id         String   @id @default(cuid())
+  campSiteId String
+  campSite   CampSite @relation(fields: [campSiteId], references: [id], onDelete: Cascade)
+  visitDate  DateTime
+  nights     Int      @default(1)
+  totalCost  Float? // 実際にかかったトータルコスト
+  tollCost   Float?
+  fuelCost   Float?
+  weatherNote String?
+  rating     Int? // 1-5
+  notes      String?
+  createdAt  DateTime @default(now())
+}
+
+// 持ち物チェックリスト（キャンプ場ごと、または汎用テンプレート）
+model Checklist {
+  id         String   @id @default(cuid())
+  campSiteId String?
+  campSite   CampSite? @relation(fields: [campSiteId], references: [id], onDelete: Cascade)
+  name       String   @default("持ち物チェックリスト")
+  items      ChecklistItem[]
+  createdAt  DateTime @default(now())
+}
+
+model ChecklistItem {
+  id          String    @id @default(cuid())
+  checklistId String
+  checklist   Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  label       String
+  checked     Boolean   @default(false)
+  sortOrder   Int       @default(0)
+}
+
+// キャンプ場ごとの感想・備忘録メモ
+model Memo {
+  id         String   @id @default(cuid())
+  campSiteId String
+  campSite   CampSite @relation(fields: [campSiteId], references: [id], onDelete: Cascade)
+  body       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// NEXCO IC（インターチェンジ）マスタ
+model IcMaster {
+  id        String @id @default(cuid())
+  name      String
+  routeName String // 例: "東名高速道路"
+  lat       Float
+  lng       Float
+
+  tollFromHere TollFare[] @relation("FromIc")
+  tollToHere   TollFare[] @relation("ToIc")
+}
+
+// IC間料金マスタ（NEXCO公式PDFベースで作成したデータ）
+model TollFare {
+  id            String   @id @default(cuid())
+  fromIcId      String
+  fromIc        IcMaster @relation("FromIc", fields: [fromIcId], references: [id], onDelete: Cascade)
+  toIcId        String
+  toIc          IcMaster @relation("ToIc", fields: [toIcId], references: [id], onDelete: Cascade)
+  normalFare    Int // 普通車 通常料金
+  holidayFare   Int? // 普通車 休日割引料金
+  distanceKm    Float?
+  source        String   @default("NEXCO公式PDF") // データ出所
+
+  @@unique([fromIcId, toIcId])
+}
